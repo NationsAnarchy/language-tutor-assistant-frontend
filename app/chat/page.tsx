@@ -26,10 +26,14 @@ function ChatPageInner() {
   const [level, setLevel] = useState<Level>("intermediate");
   const [sessionId, setSessionId] = useState<string | null>(sessionIdParam);
   const [activeExercise, setActiveExercise] = useState<LoadedChatSession["activeExercise"]>();
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [initialMessages, setInitialMessages] = useState<Message[]>([]);
   const { sessions, refresh: refreshSessions, rename: renameSession, remove: removeSession } = useSessionList();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isAgentLoading, setIsAgentLoading] = useState(false);
+  const updateDraft = useCallback((value: string) => {
+    if (sessionId) setDrafts(previous => ({ ...previous, [sessionId]: value }));
+  }, [sessionId]);
   const applyLoadedSession = useCallback((loaded: LoadedChatSession) => {
     setInitialMessages(loaded.messages);
     setActiveExercise(loaded.activeExercise);
@@ -171,6 +175,8 @@ function ChatPageInner() {
           level={level}
           sessionId={sessionId}
           key={sessionId}
+          inputValue={sessionId ? drafts[sessionId] ?? "" : ""}
+          setInputValue={updateDraft}
           initialExercise={activeExercise}
           initialMessages={initialMessages}
           onSwitchLanguage={handleSwitchLanguage}

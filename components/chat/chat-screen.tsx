@@ -28,6 +28,8 @@ interface ChatScreenProps {
   sessionId: string | null;
   initialMessages?: Message[];
   initialExercise?: ActiveExercise | null;
+  inputValue: string;
+  setInputValue: (value: string) => void;
   onSwitchLanguage: () => void;
   onSignOut: () => void;
   onLoadingChange?: (loading: boolean) => void;
@@ -44,6 +46,8 @@ export function ChatScreen({
   sessionId,
   initialMessages = [],
   initialExercise,
+  inputValue,
+  setInputValue,
   onSwitchLanguage,
   onSignOut,
   onLoadingChange,
@@ -51,7 +55,6 @@ export function ChatScreen({
   sidebarOpen,
 }: ChatScreenProps) {
   const router = useRouter();
-  const [inputValue, setInputValue] = useState("");
   const [editorReady, setEditorReady] = useState(false);
   const [isExerciseDrawerOpen, setIsExerciseDrawerOpen] = useState(false);
   const [currentExercise, setCurrentExercise] = useState<
@@ -120,7 +123,7 @@ export function ChatScreen({
   // Wire markdown editor value changes to input state.
   const handleEditorChange = useCallback((value?: string) => {
     setInputValue(value || "");
-  }, []);
+  }, [setInputValue]);
 
   const sendMessage = useCallback(
     async (content: string, retryOfId?: string) => {
@@ -128,7 +131,7 @@ export function ChatScreen({
       if (!retryOfId) setInputValue("");
       await submit(content, { retryOfId });
     },
-    [submit],
+    [submit, setInputValue],
   );
 
   const handleRetry = useCallback(
