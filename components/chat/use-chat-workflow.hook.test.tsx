@@ -428,4 +428,25 @@ describe('useChatWorkflow session changes', () => {
     )
     expect(workflow.messages[1].content).toBe('Here is a hint for you')
   })
+
+  it('retains the interrupted answer ID across a hint request', async () => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    const captureWorkflow = (value: ReturnType<typeof useChatWorkflow>) => { workflow = value }
+    vi.mocked(api.sendChatStream)
+      .mockRejectedValueOnce(new Error('Disconnected'))
+      .mockResolvedValueOnce({ reply: 'Hint', intent: 'chat' })
+      .mockResolvedValueOnce({ reply: 'Correct!', intent: 'answer_submission', grade_status: 'correct' })
+    vi.mocked(api.synthesizeAudio).mockResolvedValue(null)
+    await act(async () => { root.render(<Harness sessionId="session-1" initialMessages={[]} onWorkflow={captureWorkflow} />) })
+    const options = { onError: vi.fn() }
+    await act(async () => { await workflow.submit('went', options) })
+    await act(async () => { await workflow.requestHint(options) })
+    await act(async () => { await workflow.submit('went', options) })
+    const ids = vi.mocked(api.sendChatStream).mock.calls.map(call => call[4]?.turnId)
+    expect(ids[0]).toBeTruthy()
+    expect(ids[0]).not.toBe(ids[1])
+    expect(ids[2]).toBe(ids[0])
+  })
 })

@@ -83,7 +83,7 @@ export function ChatScreen({
       }
     }
   }, []);
-  const { messages, isLoading, messageErrors, audioFailures, audioLoadingId, submit, requestPractice, requestHint, retryAudio, dismissError } = useChatWorkflow({ sessionId, language, initialMessages, router, onResult });
+  const { messages, isLoading, messageErrors, audioFailures, audioLoadingId, clearExerciseRetries, submit, requestPractice, requestHint, retryAudio, dismissError } = useChatWorkflow({ sessionId, language, initialMessages, router, onResult });
 
   useEffect(() => {
     setCurrentExercise(initialExercise ? { prompt: initialExercise.prompt ?? "" } : undefined);
@@ -96,6 +96,7 @@ export function ChatScreen({
     setIsExerciseLoading(true);
     try {
       if (sessionId !== "demo-session") await endExercise(sessionId);
+      clearExerciseRetries();
       setCurrentExercise(undefined);
       setExerciseError(null);
       setIsExerciseDrawerOpen(false);
