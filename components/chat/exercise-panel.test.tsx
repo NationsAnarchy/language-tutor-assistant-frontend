@@ -75,4 +75,32 @@ describe('ExercisePanel', () => {
     ) as HTMLButtonElement | undefined
     expect(hintButton?.disabled).toBe(true)
   })
+
+  it('keeps the answer editable until grading succeeds and offers an exit', () => {
+    const submit = vi.fn()
+    const end = vi.fn()
+    const render = (grade?: 'unavailable' | 'correct') => act(() => {
+      root.render(
+        <ExercisePanel language="english" onSubmitAnswer={submit} onRequestNew={vi.fn()}
+          onEnd={end} practiceType="grammar" onPracticeTypeChange={vi.fn()} isLoading={false}
+          currentExercise={{ prompt: 'Fill the gap', grade, feedback: grade && 'Feedback' }}
+          isOpen onClose={vi.fn()} />
+      )
+    })
+    render()
+    const input = container.querySelector('textarea')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'went')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Submit answer"]')!.click())
+    render('unavailable')
+    expect(container.querySelector('textarea')?.value).toBe('went')
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Try again"]')!.click())
+    expect(submit.mock.calls).toEqual([['went'], ['went']])
+    expect(container.textContent).toContain('End exercise')
+    render('correct')
+    expect(container.querySelector('textarea')).toBeNull()
+    expect(container.textContent).toContain('Correct')
+  })
 })

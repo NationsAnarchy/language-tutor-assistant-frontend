@@ -5,6 +5,7 @@ export interface LoadedChatSession {
   sessionId: string
   language: Language
   level: Level
+  activeExercise?: SessionWithHistory['active_exercise']
   messages: Message[]
 }
 
@@ -15,6 +16,7 @@ export function hydrateChatSession(session: SessionWithHistory): LoadedChatSessi
     sessionId: session.session_id,
     language: isLanguage(language) ? language : 'english',
     level: isLevel(session.level) ? session.level : 'beginner',
+    activeExercise: session.active_exercise,
     messages: mapChatHistory(session.chat_history),
   }
 }

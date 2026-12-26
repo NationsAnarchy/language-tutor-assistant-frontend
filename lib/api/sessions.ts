@@ -2,12 +2,13 @@
 
 import { readJson, removeStoredItem, writeJson } from '@/lib/browser-storage'
 import { languageFromBackend, languageToBackend } from './config'
+import type { ActiveExercise, Completion } from './chat'
 import { authenticatedRequest } from './client'
 
 export interface BackendSession { session_id: string; user_id: string; language: string; level: string; title?: string; mistake_count?: number; created_at: string; updated_at?: string }
 export interface CreateSessionResult { session_id: string; language: string; level: string }
-export interface ChatHistoryEntry { role: string; content: string; audio_url?: string; audio_hash?: string }
-export interface SessionWithHistory extends BackendSession { chat_history: ChatHistoryEntry[] }
+export interface ChatHistoryEntry { turn_id?: string; completion?: Completion; role: string; content: string; audio_url?: string; audio_hash?: string }
+export interface SessionWithHistory extends BackendSession { active_exercise?: ActiveExercise | null; chat_history: ChatHistoryEntry[] }
 export interface MistakeEntry { type: 'grammar' | 'vocabulary' | 'pronunciation' | 'spelling'; detail: string; timestamp: string }
 
 const ttl = 30_000
@@ -53,3 +54,8 @@ export async function refreshSessionInBackground(sessionId: string): Promise<Ses
 export async function renameSession(sessionId: string, title: string): Promise<boolean> { try { const res = await authenticatedRequest(`/session/${sessionId}`, { method: 'PATCH', body: JSON.stringify({ title }) }); await res.text().catch(() => ''); invalidateSessionCache(sessionId); return true } catch { return false } }
 export async function deleteSession(sessionId: string): Promise<boolean> { try { const res = await authenticatedRequest(`/session/${sessionId}`, { method: 'DELETE' }); await res.text().catch(() => ''); invalidateSessionCache(sessionId); return true } catch { return false } }
 export async function getMistakes(sessionId: string): Promise<MistakeEntry[]> { return (await authenticatedRequest(`/session/${sessionId}/mistakes`)).json() }
+
+export async function endExercise(sessionId: string) {
+  await authenticatedRequest(`/session/${sessionId}/exercise`, { method: 'DELETE' })
+  invalidateSessionCache(sessionId)
+}

@@ -9,7 +9,7 @@ import { TopBar } from "../layout/top-bar";
 import { ChatMessageList } from "./chat-message-list";
 import { ExercisePanel } from "./exercise-panel";
 import { MistakesPanel } from "./mistakes-panel";
-import type { PracticeType } from "@/lib/api";
+import { endExercise, type ActiveExercise, type Completion, type GradeStatus, type PracticeType } from "@/lib/api";
 import type { Language, Level, User, Message } from "@/lib/types";
 import { CHAT_PLACEHOLDERS } from "@/lib/types";
 import { STARTER_PROMPTS } from "./chat-helpers";
@@ -27,6 +27,7 @@ interface ChatScreenProps {
   level: Level;
   sessionId: string | null;
   initialMessages?: Message[];
+  initialExercise?: ActiveExercise | null;
   onSwitchLanguage: () => void;
   onSignOut: () => void;
   onLoadingChange?: (loading: boolean) => void;
@@ -42,6 +43,7 @@ export function ChatScreen({
   level,
   sessionId,
   initialMessages = [],
+  initialExercise,
   onSwitchLanguage,
   onSignOut,
   onLoadingChange,
@@ -53,7 +55,7 @@ export function ChatScreen({
   const [editorReady, setEditorReady] = useState(false);
   const [isExerciseDrawerOpen, setIsExerciseDrawerOpen] = useState(false);
   const [currentExercise, setCurrentExercise] = useState<
-    { prompt: string; audioUrl?: string; feedback?: string; feedbackAudioUrl?: string } | undefined
+    { prompt: string; grade?: GradeStatus; audioUrl?: string; feedback?: string; feedbackAudioUrl?: string } | undefined
   >(undefined);
   const [isExerciseLoading, setIsExerciseLoading] = useState(false);
   const [practiceType, setPracticeType] = useState<PracticeType>("grammar");
@@ -63,17 +65,43 @@ export function ChatScreen({
   const [showMistakes, setShowMistakes] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const { messages, isLoading, messageErrors, audioFailures, audioLoadingId, submit, requestPractice, requestHint, retryAudio, dismissError } = useChatWorkflow({ sessionId, language, initialMessages, router });
+  const onResult = useCallback((result: Completion & { reply: string }) => {
+    const active = result.active_exercise;
+    if (result.grade_status) {
+      const grade = result.grade_status;
+      setCurrentExercise(previous => previous && { ...previous, grade, feedback: result.reply });
+    } else if (result.intent === "exercise_request") {
+      if (active?.prompt) {
+        setCurrentExercise({ prompt: active.prompt });
+        setPracticeType(active.practice_type ?? "grammar");
+        setIsExerciseDrawerOpen(true);
+      } else {
+        setExerciseError("The tutor couldn't start an exercise. Please try again.");
+      }
+    }
+  }, []);
+  const { messages, isLoading, messageErrors, audioFailures, audioLoadingId, submit, requestPractice, requestHint, retryAudio, dismissError } = useChatWorkflow({ sessionId, language, initialMessages, router, onResult });
 
-  // Load initial messages when session changes (e.g., resuming after sign-out)
-  // Always set — empty array is valid for a new session (fixes Issue #10).
   useEffect(() => {
-    // Reset exercise state for the new conversation
-    setCurrentExercise(undefined);
-    setIsExerciseDrawerOpen(false);
-    setIsExerciseLoading(false);
+    setCurrentExercise(initialExercise ? { prompt: initialExercise.prompt ?? "" } : undefined);
+    setPracticeType(initialExercise?.practice_type ?? "grammar");
     setExerciseError(null);
-  }, [initialMessages]);
+  }, [initialExercise]);
+
+  const handleEndExercise = async () => {
+    if (!sessionId || isLoading || isExerciseLoading) return;
+    setIsExerciseLoading(true);
+    try {
+      if (sessionId !== "demo-session") await endExercise(sessionId);
+      setCurrentExercise(undefined);
+      setExerciseError(null);
+      setIsExerciseDrawerOpen(false);
+    } catch {
+      setExerciseError("Could not end the exercise. Please try again.");
+    } finally {
+      setIsExerciseLoading(false);
+    }
+  };
 
   // Auto-scroll to bottom on new messages.
   // Use instant scroll during active streaming (tokens arrive faster than a smooth
@@ -149,8 +177,8 @@ export function ChatScreen({
 
   const handleExerciseSubmit = async (answer: string) => {
     await submit(answer, {
-      beforeSubmit: () => setCurrentExercise((previous) => previous ? { ...previous, feedback: undefined, feedbackAudioUrl: undefined } : previous),
-      onComplete: (feedback) => setCurrentExercise((previous) => previous ? { ...previous, feedback } : previous),
+      beforeSubmit: () => setExerciseError(null),
+      onComplete: sessionId === "demo-session" ? setExerciseError : undefined,
       onAudio: (feedbackAudioUrl) => setCurrentExercise((previous) => previous ? { ...previous, feedbackAudioUrl } : previous),
       onError: setExerciseError,
       demoResponse: "Backend not available — start it with: uvicorn app.main:app --reload",
@@ -160,10 +188,9 @@ export function ChatScreen({
   const handleRequestNewExercise = useCallback(async (selectedType: PracticeType = practiceType) => {
     if (isLoading || isExerciseLoading) return;
     setIsExerciseLoading(true);
-    setCurrentExercise(undefined);
     setExerciseError(null);
     await requestPractice(selectedType, {
-      onComplete: (prompt) => { setCurrentExercise({ prompt }); setIsExerciseDrawerOpen(true); },
+      onComplete: sessionId === "demo-session" ? (prompt) => setCurrentExercise({ prompt }) : undefined,
       onAudio: (audioUrl) => setCurrentExercise((previous) => previous ? { ...previous, audioUrl } : previous),
       onError: setExerciseError,
       demoResponse: language === "korean"
@@ -173,7 +200,7 @@ export function ChatScreen({
           : 'Translate the following sentence into your target language: "I went to the market yesterday to buy vegetables."',
     });
     setIsExerciseLoading(false);
-  }, [isExerciseLoading, isLoading, language, practiceType, requestPractice]);
+  }, [isExerciseLoading, isLoading, language, practiceType, requestPractice, sessionId]);
 
   const handlePracticeMistakes = useCallback(() => {
     setPracticeType("mistake_review");
@@ -337,6 +364,8 @@ export function ChatScreen({
           disrupting the main content layout and scroll behavior */}
       <ExercisePanel
         language={language}
+        key={currentExercise?.prompt}
+        onEnd={handleEndExercise}
         onSubmitAnswer={handleExerciseSubmit}
         onRequestNew={handleRequestNewExercise}
         onRequestHint={handleRequestHint}

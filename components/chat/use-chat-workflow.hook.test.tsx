@@ -398,7 +398,7 @@ describe('useChatWorkflow session changes', () => {
 
     expect(api.sendChatStream).toHaveBeenCalledWith(
       'session-1', expect.stringContaining('recent mistakes'), expect.any(Function), expect.any(AbortSignal),
-      { practiceType: 'mistake_review' },
+      { practiceType: 'mistake_review', turnId: expect.any(String) },
     )
     expect(onComplete).toHaveBeenCalledWith('Practice prompt')
     expect(api.synthesizeAudio).toHaveBeenCalledTimes(1)
@@ -424,7 +424,7 @@ describe('useChatWorkflow session changes', () => {
       expect.stringContaining('hint'),
       expect.any(Function),
       expect.any(AbortSignal),
-      { practiceType: undefined, hintRequest: true },
+      { practiceType: undefined, hintRequest: true, turnId: expect.any(String) },
     )
     expect(workflow.messages[1].content).toBe('Here is a hint for you')
   })
