@@ -55,7 +55,7 @@ export function ChatScreen({
   sidebarOpen,
 }: ChatScreenProps) {
   const router = useRouter();
-  const [editorReady, setEditorReady] = useState(false);
+  const [editorReady, setEditorReady] = useState(Boolean(inputValue));
   const [isExerciseDrawerOpen, setIsExerciseDrawerOpen] = useState(false);
   const [currentExercise, setCurrentExercise] = useState<
     { prompt: string; grade?: GradeStatus; audioUrl?: string; feedback?: string; feedbackAudioUrl?: string } | undefined
