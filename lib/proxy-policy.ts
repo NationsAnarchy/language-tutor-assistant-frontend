@@ -24,6 +24,7 @@ const ALLOWED_PATHS: RegExp[] = [
   /^\/session\/[a-zA-Z0-9_-]+$/, // GET / PATCH / DELETE — read, rename, delete
   /^\/session\/[a-zA-Z0-9_-]+\/tts$/, // POST — synthesize speech
   /^\/session\/[a-zA-Z0-9_-]+\/mistakes$/, // GET  — list session mistakes
+  /^\/session\/[a-zA-Z0-9_-]+\/exercise$/, // DELETE — end active exercise
   /^\/chat$/, // POST — streaming chat
   /^\/audio\/[a-zA-Z0-9_-]+\.mp3$/, // GET  — cached MP3 replay
 ]

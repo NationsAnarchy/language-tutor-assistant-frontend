@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, handleApiError, invalidateSessionCache, sendChatStream, synthesizeAudio, type PracticeType } from '@/lib/api'
+import { ApiError, handleApiError, invalidateSessionCache, sendChatStream, synthesizeAudio, type PracticeType, type Completion } from '@/lib/api'
 import type { Language, Message } from '@/lib/types'
 import { demoFallback } from './chat-helpers'
 
@@ -21,10 +21,10 @@ interface SubmitOptions {
   retryOfId?: string; beforeSubmit?: () => void; onError?: (message: string) => void; demoResponse?: string
   practiceType?: PracticeType; hintRequest?: boolean; onComplete?: (reply: string) => void; onAudio?: (url: string) => void
 }
-interface Options { sessionId: string | null; language: Language; initialMessages: Message[]; router: { replace: (path: string) => void } }
+interface Options { onResult?: (result: Completion & { reply: string }) => void; sessionId: string | null; language: Language; initialMessages: Message[]; router: { replace: (path: string) => void } }
 
 /** Chat message lifecycle: optimistic entry, SSE reply, cache refresh, and optional audio. */
-export function useChatWorkflow({ sessionId, language, initialMessages, router }: Options) {
+export function useChatWorkflow({ sessionId, language, initialMessages, router, onResult }: Options) {
   const [messages, setMessages] = useState<Message[]>(initialMessages)
   const [isLoading, setIsLoading] = useState(false)
   const [messageErrors, setMessageErrors] = useState<Map<string, MessageError>>(new Map())
@@ -32,6 +32,7 @@ export function useChatWorkflow({ sessionId, language, initialMessages, router }
   const [audioLoadingId, setAudioLoadingId] = useState<string | null>(null)
   const requestRef = useRef<AbortController | null>(null)
   const audioRef = useRef<AbortController | null>(null)
+  const failedExercise = useRef(new Map<string, string>())
   const chatOperationRef = useRef(0)
   const audioOperationRef = useRef(0)
   const hasSubmittedInSessionRef = useRef(false)
@@ -42,6 +43,7 @@ export function useChatWorkflow({ sessionId, language, initialMessages, router }
   messagesRef.current = messages
 
   const teardownOperations = useCallback(() => {
+    failedExercise.current.clear()
     chatOperationRef.current += 1
     audioOperationRef.current += 1
     requestRef.current?.abort()
@@ -87,10 +89,17 @@ export function useChatWorkflow({ sessionId, language, initialMessages, router }
     if (!content.trim()) return false
     hasSubmittedInSessionRef.current = true
     const operation = ++chatOperationRef.current
-    const userMessage: Message = { id: options.retryOfId || Date.now().toString(), role: 'user', content, timestamp: new Date() }
-    if (options.retryOfId) {
-      setMessageErrors((previous) => { const next = new Map(previous); next.delete(options.retryOfId!); return next })
-      setMessages((previous) => previous.map((message) => message.id === options.retryOfId ? userMessage : message))
+    const request = JSON.stringify([content, options.practiceType, options.hintRequest])
+    const retryId = options.retryOfId || (options.onError ? failedExercise.current.get(request) : undefined)
+    failedExercise.current.delete(request)
+    const userMessage: Message = { id: retryId || crypto.randomUUID(), role: 'user', content, timestamp: new Date() }
+    if (retryId) {
+      setMessageErrors((previous) => {
+        const next = new Map(previous)
+        next.delete(retryId)
+        return next
+      })
+      setMessages((previous) => previous.map((message) => message.id === retryId ? userMessage : message))
     } else setMessages((previous) => [...previous, userMessage])
     options.beforeSubmit?.()
     setIsLoading(true)
@@ -106,19 +115,21 @@ export function useChatWorkflow({ sessionId, language, initialMessages, router }
         requestRef.current?.abort()
         const controller = new AbortController()
         requestRef.current = controller
-        agentId = (Date.now() + 1).toString()
+        agentId = crypto.randomUUID()
         setMessages((previous) => [...previous, { id: agentId!, role: 'agent', content: '', timestamp: new Date() }])
         const result = await sendChatStream(sessionId, content, (event) => {
           if (chatOperationRef.current === operation && event.type === 'token' && event.content) setMessages((previous) => appendStreamToken(previous, agentId!, event.content!))
-        }, controller.signal, { practiceType: options.practiceType, hintRequest: options.hintRequest })
+        }, controller.signal, { turnId: userMessage.id, practiceType: options.practiceType, hintRequest: options.hintRequest })
         if (chatOperationRef.current !== operation) return false
         invalidateSessionCache(sessionId)
-        options.onComplete?.(result.reply)
         if (!result.reply || result.reply.trim().length === 0) {
           setMessages((previous) => previous.filter((message) => message.id !== agentId))
           setMessageErrors((previous) => new Map(previous).set(userMessage.id, { message: 'The tutor gave an empty response. Please try again.', retryable: true, originalContent: content }))
         } else {
-          setMessages((previous) => previous.map((message) => message.id === agentId ? { ...message, content: message.content || result.reply } : message))
+          if (result.intent === 'exercise_request' || result.grade_status) failedExercise.current.clear()
+          onResult?.(result)
+          options.onComplete?.(result.reply)
+          setMessages((previous) => previous.map((message) => message.id === agentId ? { ...message, content: result.reply } : message))
           audioRef.current?.abort()
           const audioOp = ++audioOperationRef.current
           const audioController = new AbortController()
@@ -150,14 +161,16 @@ export function useChatWorkflow({ sessionId, language, initialMessages, router }
       }
       if (chatOperationRef.current !== operation) return false
       if (isAbortError(error)) return false
-      if (options.onError) options.onError(error instanceof ApiError ? error.message : 'Something went wrong. Please try again.')
-      else {
+      if (options.onError) {
+        failedExercise.current.set(request, userMessage.id)
+        options.onError(error instanceof ApiError ? error.message : 'Something went wrong. Please try again.')
+      } else {
         const { message, retryable } = handleApiError(error, router)
         setMessageErrors((previous) => new Map(previous).set(userMessage.id, { message, retryable, originalContent: content }))
       }
       return false
     } finally { if (chatOperationRef.current === operation) setIsLoading(false) }
-  }, [language, router, sessionId])
+  }, [language, router, sessionId, onResult])
   const requestPractice = useCallback((type: PracticeType, options: Omit<SubmitOptions, 'practiceType'> = {}) => {
     const prompts: Record<Language, Record<PracticeType, string>> = {
       english: { grammar: 'Please create a grammar exercise for me.', vocabulary: 'Please create a vocabulary exercise for me.', reading: 'Please create a reading exercise for me.', writing: 'Please create a writing exercise for me.', translation: 'Please create a translation exercise for me.', mistake_review: 'Please create an exercise based on my recent mistakes.' },
@@ -205,5 +218,6 @@ export function useChatWorkflow({ sessionId, language, initialMessages, router }
     }
   }, [sessionId])
   const dismissError = useCallback((messageId: string) => setMessageErrors((previous) => { const next = new Map(previous); next.delete(messageId); return next }), [])
-  return { messages, isLoading, messageErrors, audioFailures, audioLoadingId, submit, requestPractice, requestHint, retryAudio, dismissError }
+  const clearExerciseRetries = useCallback(() => failedExercise.current.clear(), [])
+  return { messages, isLoading, messageErrors, audioFailures, audioLoadingId, clearExerciseRetries, submit, requestPractice, requestHint, retryAudio, dismissError }
 }

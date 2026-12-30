@@ -8,7 +8,7 @@ import {
 } from "@/lib/api";
 import { removeStoredItem } from "@/lib/browser-storage";
 import { audioManager } from "@/lib/audio-manager";
-import { useChatSessionNavigation } from "@/lib/hooks/use-chat-session-navigation";
+import { useChatSessionNavigation, type LoadedChatSession } from "@/lib/hooks/use-chat-session-navigation";
 import { useChatSessionLoader } from "@/lib/hooks/use-chat-session-loader";
 import { useSessionList } from "@/lib/hooks/use-session-list";
 import { type Language, type Level, type Message } from "@/lib/types";
@@ -25,12 +25,18 @@ function ChatPageInner() {
   const [language, setLanguage] = useState<Language>("korean");
   const [level, setLevel] = useState<Level>("intermediate");
   const [sessionId, setSessionId] = useState<string | null>(sessionIdParam);
+  const [activeExercise, setActiveExercise] = useState<LoadedChatSession["activeExercise"]>();
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [initialMessages, setInitialMessages] = useState<Message[]>([]);
   const { sessions, refresh: refreshSessions, rename: renameSession, remove: removeSession } = useSessionList();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isAgentLoading, setIsAgentLoading] = useState(false);
-  const applyLoadedSession = useCallback((loaded: { sessionId: string; language: Language; level: Level; messages: Message[] }) => {
+  const updateDraft = useCallback((value: string) => {
+    if (sessionId) setDrafts(previous => ({ ...previous, [sessionId]: value }));
+  }, [sessionId]);
+  const applyLoadedSession = useCallback((loaded: LoadedChatSession) => {
     setInitialMessages(loaded.messages);
+    setActiveExercise(loaded.activeExercise);
     setLanguage(loaded.language);
     setLevel(loaded.level);
     setSessionId(loaded.sessionId);
@@ -168,6 +174,10 @@ function ChatPageInner() {
           language={language}
           level={level}
           sessionId={sessionId}
+          key={sessionId}
+          inputValue={sessionId ? drafts[sessionId] ?? "" : ""}
+          setInputValue={updateDraft}
+          initialExercise={activeExercise}
           initialMessages={initialMessages}
           onSwitchLanguage={handleSwitchLanguage}
           onSignOut={handleSignOut}

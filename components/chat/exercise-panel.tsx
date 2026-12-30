@@ -10,19 +10,21 @@ import { AudioPlayButton } from '../audio/audio-play-button'
 import { cn, handleEnterKey } from '@/lib/utils'
 import { markdownComponents } from '../ui/markdown-config'
 import { ANSWER_PLACEHOLDERS, type Language } from '@/lib/types'
-import { type PracticeType } from '@/lib/api'
+import { type GradeStatus, type PracticeType } from '@/lib/api'
 import { PracticeModePicker } from './practice-mode-picker'
 
 interface ExercisePanelProps {
   language: Language
   onSubmitAnswer: (answer: string) => void
   onRequestNew: () => void
+  onEnd?: () => void
   onRequestHint?: () => void
   practiceType: PracticeType
   onPracticeTypeChange: (type: PracticeType) => void
   isLoading: boolean
   currentExercise?: {
     prompt: string
+    grade?: GradeStatus
     audioUrl?: string
     feedback?: string
     feedbackAudioUrl?: string
@@ -41,6 +43,7 @@ export function ExercisePanel({
   language,
   onSubmitAnswer,
   onRequestNew,
+  onEnd,
   onRequestHint,
   practiceType,
   onPracticeTypeChange,
@@ -55,14 +58,13 @@ export function ExercisePanel({
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
 
+  const grade = currentExercise?.grade
+  const graded = grade === 'correct' || grade === 'incorrect'
+  const canSubmit = !!answer.trim() && !!currentExercise?.prompt && !graded && !isLoading
+  const feedbackIsCorrect = grade === 'correct'
   const handleSubmit = () => {
-    if (!answer.trim() || isLoading || !currentExercise) return
-    onSubmitAnswer(answer.trim())
-    setAnswer('')
+    if (canSubmit) onSubmitAnswer(answer.trim())
   }
-
-  const canSubmit = !!answer.trim() && !!currentExercise && !currentExercise.feedback && !isLoading
-  const feedbackIsCorrect = currentExercise?.feedback?.startsWith('Correct!')
 
   return (
     <div ref={panelRef}>
@@ -94,7 +96,7 @@ export function ExercisePanel({
               <button
                 type="button"
                 onClick={onRequestHint}
-                disabled={isLoading || !currentExercise || !!currentExercise.feedback}
+                disabled={isLoading || !currentExercise?.prompt || graded}
                 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md px-2 py-1 hover:bg-accent"
                 aria-label="Request a hint"
               >
@@ -104,7 +106,7 @@ export function ExercisePanel({
             )}
             <button
               type="button"
-              onClick={onRequestNew}
+              onClick={() => { setAnswer(''); onRequestNew() }}
               disabled={isLoading}
               className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md px-2 py-1 hover:bg-accent"
               aria-label="Request a new exercise"
@@ -158,7 +160,7 @@ export function ExercisePanel({
               >
                 <div className="flex-1 min-w-0 text-sm text-foreground leading-relaxed">
                   <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-                    {currentExercise.prompt}
+                    {currentExercise.prompt || 'This older exercise has no saved prompt. End it or start a new exercise.'}
                   </ReactMarkdown>
                 </div>
                 {currentExercise.audioUrl && (
@@ -168,7 +170,11 @@ export function ExercisePanel({
                   />
                 )}
               </div>
-              {currentExercise.feedback && (
+              {onEnd && !graded && (
+                <Button variant="outline" size="sm" onClick={onEnd} disabled={isLoading}>End exercise</Button>
+              )}
+              {grade === 'unavailable' && <p role="alert">{currentExercise.feedback}</p>}
+              {graded && currentExercise.feedback && (
                 <div
                   className={cn(
                     'rounded-xl border px-4 py-3.5 text-sm leading-relaxed shadow-xs',
@@ -205,7 +211,7 @@ export function ExercisePanel({
                   Press{' '}
                   <button
                     type="button"
-                    onClick={onRequestNew}
+                    onClick={() => { setAnswer(''); onRequestNew() }}
                     className="underline underline-offset-2 hover:no-underline text-foreground/70 hover:text-foreground transition-colors"
                   >
                     New exercise
@@ -219,7 +225,7 @@ export function ExercisePanel({
 
         {/* Answer input + submit */}
         <div className="flex gap-2.5 items-end px-4 pb-4 pt-2 border-t border-border/60 shrink-0">
-          {currentExercise?.feedback ? (
+          {graded ? (
             <p className="flex-1 text-sm text-muted-foreground">Choose <span className="font-medium text-foreground">New exercise</span> when you&apos;re ready for another question.</p>
           ) : (
             <>
@@ -230,7 +236,7 @@ export function ExercisePanel({
                 onKeyDown={(e) => handleEnterKey(e, handleSubmit)}
                 placeholder={ANSWER_PLACEHOLDERS[language]}
                 rows={2}
-                disabled={!currentExercise || isLoading}
+                disabled={!currentExercise?.prompt || isLoading}
                 aria-label="Your answer"
                 className="flex-1 resize-none rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent transition-all disabled:opacity-50 leading-relaxed shadow-xs"
               />
@@ -238,10 +244,10 @@ export function ExercisePanel({
                 size="sm"
                 onClick={handleSubmit}
                 disabled={!canSubmit}
-                className="h-19 w-10 p-0 rounded-xl shrink-0 flex-col gap-1"
-                aria-label="Submit answer"
+                className="h-19 px-3 rounded-xl shrink-0 flex-col gap-1"
+                aria-label={grade === 'unavailable' ? 'Try again' : 'Submit answer'}
               >
-                <Send className="size-4" aria-hidden="true" />
+                {grade === 'unavailable' ? 'Try again' : <Send className="size-4" aria-hidden="true" />}
               </Button>
             </>
           )}
